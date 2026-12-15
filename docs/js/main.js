@@ -696,7 +696,7 @@ views.now = () => {
     ${leader ? `<div class="stat green"><div class="v">${esc(teamOf(y, leader.tid))}</div><div class="l">Current leader — ${rec(leader.w, leader.l, leader.t)}, ${mdisp(mgrOfTeam(y, leader.tid))}</div></div>` : ""}
     ${topWeek ? `<div class="stat gold"><div class="v num">${num(topWeek.score)}</div><div class="l">Highest week so far — ${esc(topWeek.team)}, wk ${topWeek.week}</div></div>` : ""}
   </div>
-  <h2>${played ? "Standings so far" : "The field"} <span class="dim small">with career résumés</span></h2>
+  <h2>${!played ? "The field" : remaining.length ? "Standings so far" : "Final regular-season standings"} <span class="dim small">with career résumés</span></h2>
   ${table(cols, rows, {sortCol: played ? 0 : 1, sortDir: 1})}
   <p class="legend"><span>“Streak” = current run of straight wins (W) or losses (L).</span><span>“vs median” = a second game each week against the league's middle score.</span><span>“W-L + median” = your record if both games counted, and where that would rank you.</span><span>“All-play” = record if you'd played every team every week.</span><span>“Luck” = wins minus deserved wins from all-play.</span></p>
   <p class="note" style="margin-top:10px"><b>W-L + median</b> is the standings under a two-games-a-week format: your real matchup plus a game against the median score of the whole league that week. Beat the median and you bank a second win; fall short and you eat a second loss. It halves the damage a brutal schedule can do, because half your games are against the same opponent as everyone else. ▲ and ▼ show how many places you'd move against the real table${rows.some(r => r.cmb_t) ? "; a tie only happens when a score lands exactly on the median" : ""}.</p>
@@ -708,12 +708,12 @@ views.now = () => {
   <tbody>${weekLog.map(e => `<tr><td class="num">${e.w}</td><td>${esc(e.low.team)} <span class="dim small">${mdisp(e.low.mk)}</span></td><td class="num neg">${num(e.low.score)}</td><td>${esc(e.top.team)} <span class="dim small">${mdisp(e.top.mk)}</span></td><td class="num pos">${num(e.top.score)}</td></tr>`).join("")}</tbody></table></div>` : ""}
   ${played ? hardLuckHTML(y) : ""}
   ${played ? guillotineHTML(y) : ""}
-  <h2>Playoff odds <span class="dim small">projected</span></h2>
+  ${remaining.length ? `<h2>Playoff odds <span class="dim small">projected</span></h2>
   <p class="sub">${SIMS.toLocaleString()} simulated finishes of the remaining ${remaining.length} regular-season games, each played out score by score so tied records break on points for, the way Yahoo breaks them. Team strength is simply each team's average score this season — no projections, byes or injuries. On top of that the simulation carries three kinds of uncertainty, each measured from this league's own history: weekly swings, doubt about how good a team really is after only a few games, and teams genuinely getting better or worse as the season goes on. ${played ? "" : "With no games played yet, every team starts equal."} ${played >= 2 ? "" : "These firm up meaningfully once about two weeks are in the books."}</p>
-  ${table(projCols, projRows, {sortCol: 3, sortDir: -1})}
+  ${table(projCols, projRows, {sortCol: 3, sortDir: -1})}` : ""}
   ${(() => {
     if (!played || !s.in_progress) return "";
-    const odds = Object.fromEntries(projRows.map(r => [r.tid, r.settled.out ? 0 : r.settled.clinched ? 100 : r.po]));
+    const odds = remaining.length ? Object.fromEntries(projRows.map(r => [r.tid, r.settled.out ? 0 : r.settled.clinched ? 100 : r.po])) : {};
     return projectedBracketHTML(y, odds) + projectedBracketHTML(y, odds, true);
   })()}
   ${played ? rosterHTML(y) : ""}
@@ -899,6 +899,8 @@ function projectedBracketHTML(y, odds = {}, consolation = false) {
   const s = L.seasons[y];
   const np = s.settings.playoff_teams || 6;
   const start = s.settings.playoff_start;
+  // regular season over: the seeds are final, not "if it started today"
+  const set = !!start && Math.max(0, ...s.matchups.map(m => m.w)) >= start - 1;
   const ranked = Object.keys(s.teams).filter(t => s.reg[t].reg_rank).sort((a, b) => s.reg[a].reg_rank - s.reg[b].reg_rank);
   // Yahoo's consolation bracket is the next block of seeds below the playoff
   // line (7-12 here), run in exactly the same fixed format; anyone below that sits out.
@@ -960,10 +962,10 @@ function projectedBracketHTML(y, odds = {}, consolation = false) {
     const out = ranked.slice(off + n).map(t =>
       `<span><b>${r[t].reg_rank}.</b> ${esc(teamOf(y, t))} <span class="num">${rec(r[t].w, r[t].l, r[t].t)}</span></span>`).join("");
     return `
-  <h2>Consolation bracket <span class="dim small">if it started today · seeds ${off + 1}–${off + n}</span></h2>
-  <p class="sub">The six teams just below the playoff line play their own bracket for ${ord(off + 1)} place, in the same fixed format: seeds ${sd(1)} and ${sd(2)} get the bye, ${sd(4)} plays ${sd(5)}, ${sd(3)} plays ${sd(6)}, no reseeding. This matches the projected consolation bracket on Yahoo. Anyone below seed ${off + n} isn’t in it, so their season ends after week ${start ? start - 1 : 14}. The percentage is still each team's chance of climbing into the real playoffs.</p>
+  <h2>Consolation bracket <span class="dim small">${set ? "" : "if it started today · "}seeds ${off + 1}–${off + n}</span></h2>
+  <p class="sub">The six teams just below the playoff line play their own bracket for ${ord(off + 1)} place, in the same fixed format: seeds ${sd(1)} and ${sd(2)} get the bye, ${sd(4)} plays ${sd(5)}, ${sd(3)} plays ${sd(6)}, no reseeding. ${set ? "Same bracket as on Yahoo." : "This matches the projected consolation bracket on Yahoo."} Anyone below seed ${off + n} isn’t in it, so their season ends after week ${start ? start - 1 : 14}.${set ? "" : " The percentage is still each team's chance of climbing into the real playoffs."}</p>
   <div class="bracket">${cols.join("")}</div>
-  ${out ? `<p class="legend"><span><b>Not in either bracket, season over after week ${start ? start - 1 : 14}:</b></span>${out}</p>` : ""}`;
+  ${out ? `<p class="legend"><span><b>Not in either bracket, season ${set ? "over" : "over after week " + (start ? start - 1 : 14)}:</b></span>${out}</p>` : ""}`;
   }
   // first teams out, and how far back they sit
   const lastIn = seedTid(n);
@@ -972,10 +974,10 @@ function projectedBracketHTML(y, odds = {}, consolation = false) {
     return `<span><b>${r[t].reg_rank}.</b> ${esc(teamOf(y, t))} <span class="num">${rec(r[t].w, r[t].l, r[t].t)}</span> <span class="dim">— ${gb ? `${gb} game${gb === 1 ? "" : "s"} back` : "level on wins, behind on points"}</span></span>`;
   }).join("");
   return `
-  <h2>If the playoffs started today <span class="dim small">${n}-team bracket from week ${start ?? "?"}</span></h2>
-  <p class="sub">Seeded straight from the current standings — record first, points for to break ties, exactly how Yahoo seeds it. The top ${size - n} get a first-round bye. No reseeding: the 1 seed draws the 4/5 winner, the 2 seed the 3/6 winner. The percentage beside each team is its chance of making the playoffs at all, from the simulation above.</p>
+  <h2>${set ? "The playoff bracket" : "If the playoffs started today"} <span class="dim small">${n}-team bracket from week ${start ?? "?"}</span></h2>
+  <p class="sub">${set ? "The regular season is over and the seeds are final" : "Seeded straight from the current standings"} — record first, points for to break ties, exactly how Yahoo seeds it. The top ${size - n} get a first-round bye. No reseeding: the 1 seed draws the 4/5 winner, the 2 seed the 3/6 winner.${set ? "" : " The percentage beside each team is its chance of making the playoffs at all, from the simulation above."}</p>
   <div class="bracket">${cols.join("")}</div>
-  ${bubble ? `<p class="legend"><span><b>On the outside looking in:</b></span>${bubble}</p>` : ""}`;
+  ${bubble ? `<p class="legend"><span><b>${set ? "First teams out:" : "On the outside looking in:"}</b></span>${bubble}</p>` : ""}`;
 }
 
 views.season = (y) => {
