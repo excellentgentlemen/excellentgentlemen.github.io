@@ -1,6 +1,7 @@
 """Normalize raw scraped season JSON into docs/data/league.json for the site.
 
 Reads  data/raw/scraped/egl_all.json  (browser scrape of all seasons)
+       data/sacko_bowl.json           (the league's own consolation bracket, if any)
 Writes docs/data/league.json          (everything the static site renders)
 
 Also prints a validation report: matchup mirror checks, bracket/podium
@@ -15,6 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw" / "scraped" / "egl_all.json"
+SACKO = ROOT / "data" / "sacko_bowl.json"
 OUT = ROOT / "docs" / "data"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -130,7 +132,7 @@ def parse_standings(S, byname):
     return out
 
 
-def parse_matchups(S, byname):
+def parse_matchups(S, byname, playoff_start=None):
     """Dedupe the per-team schedules into one matchup list; verify mirrors."""
     seen = {}
     for tname, rows in (S.get("schedules") or {}).items():
@@ -168,8 +170,10 @@ def parse_matchups(S, byname):
     # A week that has finished playing but that Yahoo has not finalized yet is
     # missing from the schedules (no Win/Loss marker) and its scores there are
     # stale. Take it from the live matchup module instead.
+    # Regular season only: from the first playoff week on, the live module holds
+    # bracket games, which are not part of the regular-season record.
     live = S.get("live_week") or {}
-    if live.get("complete") and live.get("week"):
+    if live.get("complete") and live.get("week") and not (playoff_start and int(live["week"]) >= int(playoff_start)):
         wk = int(live["week"])
         if not any(w == wk for (w, _a, _b) in seen):
             added = 0
@@ -372,6 +376,145 @@ def parse_playoffs(S, byname):
     return {"games": games, "podium": podium_tids}
 
 
+def build_sacko(y, S, cfg, teams, byname, reg, settings, weeks):
+    """The Sacko Bowl: the league's own consolation bracket, run off Yahoo.
+
+    The eight teams below the playoff line (seeds 7-14 with six playoff teams)
+    play three weeks, losers keep playing, and every place gets a game:
+
+      week 1   9 v 12 and 10 v 11; seeds 7, 8, 13, and 14 have byes
+      week 2   A: 7 v winner of 10/11     B: 8 v winner of 9/12
+               C: 14 v loser of 9/12      D: 13 v loser of 10/11
+      week 3   winners of A and B play for 7th, losers of A and B for 9th,
+               winners of C and D for 11th, losers of C and D for 13th;
+               the loser of that last game finishes last
+
+    Yahoo has no such bracket, so each game is decided by the two teams' own
+    Yahoo scores that week, whoever Yahoo had them playing. Scores come from
+    the scrape (week_scores: each team's starting lineup total, used only once
+    every starter's game is final), from the live matchup module for a week
+    that has just finished, or from data/sacko_bowl.json, which wins over both.
+    A tie goes to the better seed. Seasons without an entry in
+    data/sacko_bowl.json get no bracket.
+    """
+    c = cfg.get(str(y))
+    if not c:
+        return None
+    np_ = settings.get("playoff_teams") or 6
+    start = int(c.get("start_week") or settings.get("playoff_start") or 15)
+    if not weeks or max(weeks) < start - 1:
+        return None  # regular season still going: seeds are not final yet
+    field = sorted(teams, key=lambda t: reg[t]["reg_rank"])[np_:]
+    if len(field) != 8:
+        warn(f"{y} Sacko Bowl: needs 8 teams below the playoff line, found {len(field)}")
+        return None
+    seed_of = {t: np_ + i + 1 for i, t in enumerate(field)}
+    by_seed = {s: t for t, s in seed_of.items()}
+    bowl_weeks = (start, start + 1, start + 2)
+
+    scores = {w: {} for w in bowl_weeks}
+    for wk, rows in (S.get("week_scores") or {}).items():
+        if not str(wk).isdigit() or int(wk) not in scores:
+            continue
+        for tid, v in (rows or {}).items():
+            if tid in seed_of and isinstance(v, dict) and v.get("starters") and v.get("pending") == 0:
+                scores[int(wk)][tid] = round(float(v["pts"]), 2)
+    live = S.get("live_week") or {}
+    if live.get("complete") and live.get("week") in scores:
+        wk = live["week"]
+        for row in live.get("games") or []:
+            for nm, sc in ((row[0], row[1]), (row[2], row[3])):
+                tid = byname.get(norm(nm))
+                if tid not in seed_of:
+                    continue
+                sc = round(float(sc), 2)
+                if tid in scores[wk] and abs(scores[wk][tid] - sc) > 0.01:
+                    warn(f"{y} Sacko Bowl wk{wk}: {teams[tid]['name']} lineup total "
+                         f"{scores[wk][tid]} != Yahoo matchup score {sc}")
+                scores[wk].setdefault(tid, sc)
+    for wk, rows in (c.get("scores") or {}).items():
+        if not str(wk).isdigit() or int(wk) not in scores:
+            if rows:
+                warn(f"{y} Sacko Bowl: scores given for week {wk}, which is not a bowl week")
+            continue
+        for key, v in (rows or {}).items():
+            tid = key if key in teams else byname.get(norm(key))
+            if tid not in seed_of:
+                warn(f"{y} Sacko Bowl wk{wk}: '{key}' is not one of the eight bowl teams")
+                continue
+            scores[int(wk)][tid] = round(float(v), 2)
+
+    k = lambda n: np_ + n  # 1..8 within the bowl -> league seed
+    g1, g2 = f"{k(3)}v{k(6)}", f"{k(4)}v{k(5)}"
+    spec = [
+        (g1, start, {"seed": k(3)}, {"seed": k(6)}, None),
+        (g2, start, {"seed": k(4)}, {"seed": k(5)}, None),
+        ("A", start + 1, {"seed": k(1)}, {"w": g2}, None),
+        ("B", start + 1, {"seed": k(2)}, {"w": g1}, None),
+        ("C", start + 1, {"seed": k(8)}, {"l": g1}, None),
+        ("D", start + 1, {"seed": k(7)}, {"l": g2}, None),
+        (f"P{k(1)}", start + 2, {"w": "A"}, {"w": "B"}, k(1)),
+        (f"P{k(3)}", start + 2, {"l": "A"}, {"l": "B"}, k(3)),
+        (f"P{k(5)}", start + 2, {"w": "C"}, {"w": "D"}, k(5)),
+        (f"P{k(7)}", start + 2, {"l": "C"}, {"l": "D"}, k(7)),
+    ]
+    done, games = {}, []
+
+    def who(slot):
+        if "seed" in slot:
+            return by_seed[slot["seed"]]
+        prev = done.get(slot.get("w") or slot.get("l"))
+        return prev and prev["win" if "w" in slot else "lose"]
+
+    for gid, wk, a, b, place in spec:
+        ta, tb = who(a), who(b)
+        g = {"id": gid, "week": wk, "a": a, "b": b, "ta": ta, "tb": tb}
+        if place:
+            g["place"] = place
+        if ta and tb:
+            have = [t in scores[wk] for t in (ta, tb)]
+            if all(have):
+                g["sa"], g["sb"] = scores[wk][ta], scores[wk][tb]
+                if abs(g["sa"] - g["sb"]) < 1e-9:
+                    g["tie"] = True  # better seed takes it
+                    win = min(ta, tb, key=seed_of.get)
+                    note(f"{y} Sacko Bowl game {gid}: tied at {g['sa']}, goes to the better seed")
+                else:
+                    win = ta if g["sa"] > g["sb"] else tb
+                g["win"], g["lose"] = win, (tb if win == ta else ta)
+                done[gid] = g
+            elif any(have):
+                missing = tb if have[0] else ta
+                warn(f"{y} Sacko Bowl game {gid}: no week {wk} score for {teams[missing]['name']}")
+        games.append(g)
+
+    places = {}
+    for g in games:
+        if g.get("place") and g.get("win"):
+            places[g["win"]], places[g["lose"]] = g["place"], g["place"] + 1
+    # who can still finish last: everyone outside the top two seeds, until a
+    # win in week 1 or in game C or D takes them out of the last-place game
+    last_game = done.get(f"P{k(7)}")
+    alive = {by_seed[k(n)] for n in range(3, 9)}
+    for gid in (g1, g2, "C", "D"):
+        if gid in done:
+            alive.discard(done[gid]["win"])
+    if last_game:
+        alive = {last_game["lose"]}
+    played = sorted({g["week"] for g in games if g.get("win")})
+    return {
+        "name": c.get("name") or "Sacko Bowl",
+        "start": start,
+        "seeds": {str(s): by_seed[s] for s in sorted(by_seed)},
+        "games": games,
+        "places": places,
+        "last_alive": sorted(alive, key=seed_of.get),
+        "last": last_game["lose"] if last_game else None,
+        "through": played[-1] if played else None,
+        "complete": len(places) == 8,
+    }
+
+
 def parse_draft(S, byname, teams):
     picks, slots = [], {}
     rounds = S.get("draft") or []
@@ -440,6 +583,7 @@ def mgr_key(name):
 def build():
     raw = json.loads(RAW.read_text(encoding="utf-8"))
     years = sorted(k for k in raw if k.isdigit())
+    sacko_cfg = json.loads(SACKO.read_text(encoding="utf-8")) if SACKO.exists() else {}
 
     seasons = {}
     name_history = []
@@ -449,10 +593,10 @@ def build():
         S = raw[y]
         teams, byname = parse_teams(S)
         standings = parse_standings(S, byname)
-        matchups = parse_matchups(S, byname)
+        settings = parse_settings(S)
+        matchups = parse_matchups(S, byname, settings.get("playoff_start"))
         playoffs = parse_playoffs(S, byname)
         draft = parse_draft(S, byname, teams)
-        settings = parse_settings(S)
         # older archives omit the Playoffs setting — infer from the bracket
         if not settings.get("playoff_teams"):
             seeds = [g.get(k) for g in playoffs["games"] for k in ("seedA", "seedB") if g.get(k)]
@@ -516,6 +660,17 @@ def build():
         for i, t in enumerate(reg_rank, 1):
             reg[t]["reg_rank"] = i
 
+        # The league's own consolation bracket. Once all four place games are in,
+        # its places replace Yahoo's final rank for those eight teams, so every
+        # page that reads final_rank (finishes, last place, the Sacko Shrine)
+        # follows the Sacko Bowl. Yahoo's number is kept as yahoo_rank.
+        sacko = build_sacko(y, S, sacko_cfg, teams, byname, reg, settings, weeks)
+        if sacko and sacko["complete"]:
+            for t, place in sacko["places"].items():
+                st = standings.setdefault(t, {})
+                st["yahoo_rank"] = st.get("final_rank")
+                st["final_rank"] = place
+
         if settings.get("league_name"):
             name_history.append({"year": int(y), "name": settings["league_name"]})
         # a season with no bracket games yet is still being played
@@ -546,6 +701,8 @@ def build():
             "draft_value": parse_draft_value(S, draft, teams),
             "rosters": parse_rosters(S, byname),
         }
+        if sacko:
+            seasons[y]["sacko"] = sacko
 
     # ---- manager registry ------------------------------------------------
     managers = {}
@@ -766,6 +923,20 @@ def build():
         print("\nPOSSIBLE same-person managers (need Bennett's confirmation):")
         for a, b in suspects:
             print(f"  {a}  <->  {b}")
+    for y in years:
+        sk = seasons[y].get("sacko")
+        if not sk:
+            continue
+        tn = lambda t: seasons[y]["teams"][t]["name"] if t else "?"
+        print(f"\n{y} {sk['name']}: " + ("final" if sk["complete"] else
+              f"through week {sk['through']}" if sk["through"] else "no games played yet"))
+        for g in sk["games"]:
+            if g.get("win"):
+                print(f"  wk{g['week']} {g['id']:<6} {tn(g['ta'])} {g['sa']} - {g['sb']} {tn(g['tb'])}"
+                      f"  -> {tn(g['win'])}{' (tie, better seed)' if g.get('tie') else ''}")
+        if sk["places"]:
+            print("  places: " + ", ".join(f"{p}. {tn(t)}" for t, p in sorted(sk["places"].items(), key=lambda x: x[1])))
+        print("  can still finish last: " + ", ".join(tn(t) for t in sk["last_alive"]))
     if NOTES:
         print("\nNotes:")
         for n in NOTES:

@@ -35,3 +35,18 @@ git add docs/data && git commit -m "Week update" && git push
 ```
 
 GitHub Pages redeploys automatically on push.
+
+## Sacko Bowl
+
+The league's own consolation bracket for the eight teams below the playoff line
+(seeds 7-14, weeks 15-17). Losers keep playing, every place from 7th to 14th gets
+a game, and the loser of the 13th place game finishes last. Yahoo cannot run this
+bracket, so each game is decided by the two teams' own Yahoo scores that week.
+
+- `data/sacko_bowl.json` turns it on for a season and can hold hand-entered scores.
+- `scripts/browser_scrape.js` reads every team's score for weeks 15-17 from its
+  team page (`week_scores`), because seeds 13 and 14 have no Yahoo game.
+- `scripts/build_data.py` (`build_sacko`) lays out the bracket, resolves the games,
+  and, once all four place games are in, replaces Yahoo's final rank for those
+  eight teams with the Sacko Bowl places. Yahoo's number is kept as `yahoo_rank`.
+- The site shows it on This Season and on the season page (`sackoHTML` in `docs/js/main.js`).

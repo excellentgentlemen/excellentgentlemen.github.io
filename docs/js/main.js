@@ -712,9 +712,12 @@ views.now = () => {
   <p class="sub">${SIMS.toLocaleString()} simulated finishes of the remaining ${remaining.length} regular-season games, each played out score by score so tied records break on points for, the way Yahoo breaks them. Team strength is simply each team's average score this season — no projections, byes or injuries. On top of that the simulation carries three kinds of uncertainty, each measured from this league's own history: weekly swings, doubt about how good a team really is after only a few games, and teams genuinely getting better or worse as the season goes on. ${played ? "" : "With no games played yet, every team starts equal."} ${played >= 2 ? "" : "These firm up meaningfully once about two weeks are in the books."}</p>
   ${table(projCols, projRows, {sortCol: 3, sortDir: -1})}` : ""}
   ${(() => {
-    if (!played || !s.in_progress) return "";
+    if (!played) return "";
+    // a season with its own Sacko Bowl shows that in place of Yahoo's consolation bracket
+    const sacko = sackoHTML(y);
+    if (!s.in_progress) return sacko;
     const odds = remaining.length ? Object.fromEntries(projRows.map(r => [r.tid, r.settled.out ? 0 : r.settled.clinched ? 100 : r.po])) : {};
-    return projectedBracketHTML(y, odds) + projectedBracketHTML(y, odds, true);
+    return projectedBracketHTML(y, odds) + (sacko || projectedBracketHTML(y, odds, true));
   })()}
   ${played ? rosterHTML(y) : ""}
   ${bumpChart}
@@ -980,6 +983,73 @@ function projectedBracketHTML(y, odds = {}, consolation = false) {
   ${bubble ? `<p class="legend"><span><b>${set ? "First teams out:" : "On the outside looking in:"}</b></span>${bubble}</p>` : ""}`;
 }
 
+// The Sacko Bowl: the league's own consolation bracket for the teams below the
+// playoff line, run off Yahoo. Losers keep playing and every place gets a
+// game. scripts/build_data.py lays out the bracket and resolves each game
+// from the two teams' weekly Yahoo scores; this only draws what it is given.
+function sackoHTML(y) {
+  const s = L.seasons[y], k = s.sacko;
+  if (!k) return "";
+  const ord = v => v + (v % 100 >= 11 && v % 100 <= 13 ? "th" : ({1: "st", 2: "nd", 3: "rd"}[v % 10] || "th"));
+  const seeds = Object.keys(k.seeds).map(Number).sort((a, b) => a - b);
+  const seedOf = Object.fromEntries(seeds.map(sd => [k.seeds[sd], sd]));
+  const lastPlace = seeds[seeds.length - 1];
+  const byId = Object.fromEntries(k.games.map(g => [g.id, g]));
+  const pair = id => id.replace("v", " v ");
+  const gameName = g => g.place ? ord(g.place) + " place" : /v/.test(g.id) ? pair(g.id) : "Game " + g.id;
+  const from = id => byId[id].place ? gameName(byId[id]).toLowerCase() : /v/.test(id) ? pair(id) : "game " + id;
+  const slot = sl => sl.w ? "Winner of " + from(sl.w) : "Loser of " + from(sl.l);
+  const r = s.reg;
+  const side = (g, x) => {
+    const tid = g["t" + x], sl = g[x];
+    if (!tid) return `<div class="side"><span class="seed"></span><span class="t dim small">${slot(sl)}</span><span class="s"></span></div>`;
+    const sc = g["s" + x];
+    const cls = g.win ? (g.win === tid ? "win" : "lose") : "";
+    return `<div class="side ${cls}"><span class="seed num">${seedOf[tid]}</span><span class="t">${esc(teamOf(y, tid))}
+      <span class="dim small">${mdisp(mgrOfTeam(y, tid))}</span></span>
+      <span class="s ${sc == null ? "small" : ""}"><span class="num">${sc != null ? num(sc) : rec(r[tid].w, r[tid].l, r[tid].t)}</span></span></div>`;
+  };
+  // where a game's winner ("w") or loser ("l") goes next
+  const dest = (g, kind) => {
+    if (g.place) {
+      const p = kind === "w" ? g.place : g.place + 1;
+      return ord(p) + (p === lastPlace ? ", last place punishment" : "");
+    }
+    const nx = k.games.find(x => x.a[kind] === g.id || x.b[kind] === g.id);
+    if (!nx) return "";
+    if (nx.place) return nx.place + 1 === lastPlace && kind === "l" ? "plays for last" : "plays for " + ord(nx.place);
+    const other = nx.a[kind] === g.id ? nx.b : nx.a;
+    return `plays ${other.seed ?? "?"} in game ${nx.id}`;
+  };
+  const card = g => `<div><div class="round-title" style="font-size:10.5px;margin-bottom:3px">${gameName(g)}${g.place === lastPlace - 1 ? " · loser finishes last" : ""}</div>
+    <div class="game ${g.place === lastPlace - 1 ? "last" : ""}">${side(g, "a")}${side(g, "b")}</div>
+    <div class="game-cap">${g.tie ? "Tied, so it goes to the better seed. " : ""}Winner: ${dest(g, "w")} · Loser: ${dest(g, "l")}</div></div>`;
+  const weeks = [...new Set(k.games.map(g => g.week))].sort((a, b) => a - b);
+  const inWeek1 = new Set(k.games.filter(g => g.week === k.start).flatMap(g => [g.ta, g.tb]));
+  const byes = seeds.filter(sd => !inWeek1.has(k.seeds[sd]));
+  const safeByes = byes.filter(sd => !k.games.some(g => (g.a.seed === sd || g.b.seed === sd) && dest(g, "l") === "plays for last"));
+  const list = a => a.length < 3 ? a.join(" and ") : a.slice(0, -1).join(", ") + ", and " + a[a.length - 1];
+  const byeCard = byes.length ? `<div><div class="round-title" style="font-size:10.5px;margin-bottom:3px">Byes</div>
+    <div class="game">${byes.map(sd => { const tid = k.seeds[sd]; return `<div class="side"><span class="seed num">${sd}</span><span class="t">${esc(teamOf(y, tid))}
+      <span class="dim small">${mdisp(mgrOfTeam(y, tid))}</span></span><span class="s small"><span class="num">${rec(r[tid].w, r[tid].l, r[tid].t)}</span></span></div>`; }).join("")}</div>
+    <div class="game-cap">${safeByes.length ? `${list(safeByes)}: safe from last place` : ""}${safeByes.length < byes.length ? ` · ${list(byes.filter(sd => !safeByes.includes(sd)))}: still in it` : ""}</div></div>` : "";
+  const cols = weeks.map((w, i) => `<div class="round"><div class="round-title">Week ${w}${i === weeks.length - 1 ? " · place games" : ""}</div>
+    ${k.games.filter(g => g.week === w).map(card).join("")}${i ? "" : byeCard}</div>`);
+  const nm = tid => `<span><b>${seedOf[tid]}.</b> ${esc(teamOf(y, tid))}</span>`;
+  const alive = new Set(k.last_alive);
+  const safe = seeds.map(sd => k.seeds[sd]).filter(t => !alive.has(t));
+  const status = k.complete ? "final" : k.through ? "through week " + k.through : "no games played yet";
+  const placed = Object.entries(k.places).sort((a, b) => a[1] - b[1]);
+  return `
+  <h2>💀 Sacko Bowl <span class="dim small">seeds ${seeds[0]}–${lastPlace} · weeks ${weeks[0]}–${weeks[weeks.length - 1]} · ${status}</span></h2>
+  <p class="sub">The league's own consolation bracket for the ${({6: "six", 8: "eight"})[seeds.length] || seeds.length} teams that missed the playoffs. Losers keep playing: every place from ${ord(seeds[0])} to ${ord(lastPlace)} is settled by a place game in week ${weeks[weeks.length - 1]}, and the team that loses the ${ord(lastPlace - 1)} place game finishes last and takes the punishment. Seeds ${list(byes)} have byes in week ${weeks[0]}.</p>
+  <div class="bracket sacko">${cols.join("")}</div>
+  ${placed.length ? `<p class="legend"><span><b>${k.complete ? "Final places:" : "Places settled:"}</b></span>${placed.map(([tid, p]) => `<span><b>${ord(p)}</b> ${esc(teamOf(y, tid))}${p === lastPlace ? " 💀" : ""}</span>`).join("")}</p>` : ""}
+  ${k.complete ? "" : `<p class="legend"><span><b>Safe from last place:</b></span>${safe.map(nm).join("")}</p>
+  <p class="legend"><span><b>Can still finish last:</b></span>${k.last_alive.map(nm).join("")}</p>`}
+  <p class="note" style="margin-top:10px">This bracket is run by the league, not by Yahoo. Each game is decided by the two teams' Yahoo scores that week, whoever Yahoo has them playing, so every team keeps setting a lineup. Its results set ${ord(seeds[0])} through ${ord(lastPlace)} place in the league history, in place of Yahoo's own consolation bracket.</p>`;
+}
+
 views.season = (y) => {
   const s = L.seasons[y];
   if (!s) return `<p>Unknown season.</p>`;
@@ -1023,6 +1093,7 @@ views.season = (y) => {
 
   <h2>Playoffs</h2>
   ${bracketHTML(y)}`}
+  ${sackoHTML(y)}
 
   <h2>Standings${s.in_progress ? " so far" : ""}</h2>
   ${table(cols, rows, {sortCol: 0, sortDir: 1})}

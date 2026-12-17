@@ -6,6 +6,8 @@
 // Usage (paste this whole file as one javascript_exec, then):
 //   await window.__egl.scrape(2026, '/f1/8499')                       // current season: base = league path
 //   await window.__egl.scrape(2019, '/league/bennettisthebest/2019')  // archived season via slug URL
+//   The current-season scrape also reads every team's own score for playoff weeks 15-17
+//   (week_scores), which the Sacko Bowl is decided on. Pass other weeks as a third argument.
 //   window.__egl.render(2026)   // replaces the page with <pre>JSON</pre>; read it with get_page_text,
 //                               // then save as data/raw/scraped/egl_<year>.json and run ingest_season.py
 //
@@ -39,7 +41,7 @@ window.__egl = window.__egl || {data: {}};
     return null;
   };
 
-  window.__egl.scrape = async (year, overviewPath) => {
+  window.__egl.scrape = async (year, overviewPath, scoreWeeks) => {
     const {d: d0, path: p0} = await fdoc(overviewPath);
     let base;
     const idm = Array.from(d0.querySelectorAll("a")).map(a => a.pathname.match(new RegExp("^/" + year + "/f1/(\\d+)"))).find(Boolean);
@@ -129,6 +131,17 @@ window.__egl = window.__egl || {data: {}};
     // whole time, so capture it; "complete" means every roster has finished
     // (live equals projected for all 28 teams), which is safe to treat as final.
     try { S.live_week = window.__egl.liveWeek(); } catch (e) { S.live_week = null; }
+    // Every team's own score in each playoff week, from its team page. The Sacko
+    // Bowl (the league's own consolation bracket, see build_sacko in build_data.py)
+    // is decided on these, and some of its teams have no Yahoo game that week, so
+    // no matchup or schedule page carries their score. Live season only; weeks
+    // that have not started yet are skipped.
+    try {
+      const wks = scoreWeeks || (/^\/f1\/\d+/.test(overviewPath) ? [15, 16, 17] : []);
+      const cur = (S.live_week && S.live_week.week) || (S.projections && S.projections.week) || null;
+      const tids = (S.teams || []).map(t => t[0]).filter(Boolean);
+      S.week_scores = wks.length ? await window.__egl.weekScores(base, cur ? wks.filter(w => w <= cur) : wks, tids) : null;
+    } catch (e) { S.week_scores = null; }
     try {
       const all = await window.__egl.playerStats(base, year);
       // keep only drafted players — that is all the draft report card needs, and it
@@ -171,7 +184,55 @@ window.__egl = window.__egl || {data: {}};
     return "OK " + year + " base=" + base + " standings=" + (S.standings ? S.standings.r.length : 0) +
       " draft=" + S.draft.length + " teams=" + (S.teams ? S.teams.length : 0) + " sched=" + Object.keys(S.schedules).length +
       " bracket=" + (S.bracket_text ? 1 : 0) + " players=" + (S.player_stats ? Object.keys(S.player_stats).length : 0) +
-      " rostered=" + (S.rosters ? Object.values(S.rosters).reduce((a, r) => a + r.length, 0) : 0);
+      " rostered=" + (S.rosters ? Object.values(S.rosters).reduce((a, r) => a + r.length, 0) : 0) +
+      " weekScores=" + (S.week_scores ? Object.entries(S.week_scores).map(([w, r]) => w + ":" + Object.keys(r).length).join(",") : 0);
+  };
+
+  // One team's score for one week = the fantasy points of its starters (every
+  // roster row whose slot is not BN or IR), summed over the offense, kicker and
+  // defense tables on its team page. Checked against Yahoo's matchup scores for
+  // 2026 weeks 5, 9 and 14: identical to the cent. "pending" counts starters
+  // whose game is not final yet (a bye or an empty slot is done), so a week is
+  // only safe to use once pending is 0 for the team.
+  // Returns {week: {tid: {pts, starters, pending}}}.
+  window.__egl.weekScores = async (base, weeks, tids) => {
+    const sleep = ms => new Promise(z => setTimeout(z, ms));
+    const out = {};
+    for (const week of weeks) {
+      out[week] = {};
+      for (const tid of tids) {
+        let d;
+        try {
+          const r = await fetch(`${base}/${tid}/team?week=${week}`, {credentials: "same-origin"});
+          d = new DOMParser().parseFromString(await r.text(), "text/html");
+        } catch (e) { continue; }
+        d.querySelectorAll("style,script,noscript").forEach(e => e.remove());
+        let pts = 0, starters = 0, pending = 0;
+        for (const t of d.querySelectorAll("table")) {
+          const hrows = Array.from(t.querySelectorAll("thead tr"));
+          const lastH = hrows[hrows.length - 1];
+          if (!lastH) continue;
+          const ths = Array.from(lastH.querySelectorAll("th")).map(x => x.textContent.trim().replace(/\s+/g, " "));
+          const iFp = ths.indexOf("Fan Pts");
+          if (ths[0] !== "Pos" || iFp < 0) continue;
+          for (const tr of t.querySelectorAll("tbody tr")) {
+            const tds = Array.from(tr.querySelectorAll("td")).map(x => x.textContent.trim().replace(/\s+/g, " "));
+            if (tds.length < ths.length) continue;
+            // the body can carry extra cells between the slot and the stats, so
+            // Fan Pts is counted from the right-hand end
+            const pos = tds[0], fp = tds[iFp + tds.length - ths.length];
+            if (!pos || pos === "BN" || pos === "IR") continue;
+            starters++;
+            const v = parseFloat(fp);
+            if (!isNaN(v)) pts += v;
+            if (!(/\bFinal\b/.test(tds[1]) || /\bBye\b/.test(tds[1]) || /\(Empty\)/i.test(tds[1]))) pending++;
+          }
+        }
+        if (starters) out[week][tid] = {pts: Math.round(pts * 100) / 100, starters, pending};
+        await sleep(300);
+      }
+    }
+    return out;
   };
 
   // Parse "Team / record / live / projected vs live / projected / Team / record" blocks from the

@@ -1,0 +1,13 @@
+{
+  "_about": "The Sacko Bowl is the league's own consolation bracket, run off Yahoo. One entry per season that plays it. scripts/build_data.py reads this file; the bracket format itself is in build_sacko() there.",
+  "_scores": "Normally leave scores empty: each team's weekly Yahoo score comes from the scrape. To enter or correct one by hand, add it under the week as \"team name or team id\": points, for example \"16\": {\"Lloyd Have Mercy\": 101.24}. A score entered here wins over the scraped one.",
+  "2026": {
+    "name": "Sacko Bowl",
+    "start_week": 15,
+    "scores": {
+      "15": {},
+      "16": {},
+      "17": {}
+    }
+  }
+}
