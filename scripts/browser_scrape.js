@@ -112,9 +112,12 @@ window.__egl = window.__egl || {data: {}};
         return null;
       };
       const anchors = [], seen = new Set();
+      // only real team names: the page also has "Show all", "More" and similar
+      // links with the same path, which would come back as bogus schedules
+      const teamNames = new Set((S.teams || []).map(t => t[1]).filter(Boolean));
       for (const a of dSch.querySelectorAll("a")) {
         const nm = a.textContent.trim().replace(/\s+/g, " ");
-        if (!nm || seen.has(nm)) continue;
+        if (!nm || seen.has(nm) || (teamNames.size && !teamNames.has(nm))) continue;
         if (samePath(a.pathname, base) && a.search && a.closest("ul")) { seen.add(nm); anchors.push([nm, a.href]); }
       }
       for (const [nm, href] of anchors) {

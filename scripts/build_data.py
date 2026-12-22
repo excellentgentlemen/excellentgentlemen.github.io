@@ -359,21 +359,54 @@ def parse_playoffs(S, byname):
                 g["seedB"], g["b"], g["sB"] = int(seed2), t2, float(score2)
         games.append(g)
 
+    # During the playoffs Yahoo already lists the coming round, teams filled in
+    # and both scores at 0.00 (or part-way through, mid-week). Those are not
+    # results: only weeks that have finished count as games. The rest go out as
+    # "upcoming" so the site can draw the bracket as it stands.
+    live = S.get("live_week") or {}
+    live_wk = live.get("week")
+
+    def is_played(g):
+        if "b" not in g:
+            return True  # a bye
+        if not (g.get("sA") or g.get("sB")):
+            return False
+        if live_wk and g.get("week"):
+            return g["week"] < live_wk or (g["week"] == live_wk and bool(live.get("complete")))
+        return True
+
+    upcoming = [{k: v for k, v in g.items() if k not in ("sA", "sB")} for g in games if not is_played(g)]
+    games = [g for g in games if is_played(g)]
+
+    finals = [g for g in games if g["round"] == "Final" and "b" in g]
     podium_tids = []
     pod = S.get("podium") or []
     if pod and pod[0]:
         for cell in pod[0][:3]:
             tid = byname.get(norm(cell))
             podium_tids.append(tid)
-            if not tid and cell:
+            # until the season ends the first table on Yahoo's overview is not
+            # the podium at all, so only complain once there is a final
+            if not tid and cell and finals:
                 warn(f"{S['year']}: podium name unmapped: {cell}")
-    finals = [g for g in games if g["round"] == "Final" and "b" in g]
-    if finals and podium_tids and podium_tids[0]:
+    if finals:
         f = finals[-1]
-        winner = f["a"] if f.get("sA", 0) > f.get("sB", 0) else f["b"]
-        if winner != podium_tids[0]:
-            warn(f"{S['year']}: bracket final winner != podium champion")
-    return {"games": games, "podium": podium_tids}
+        winner, loser = (f["a"], f["b"]) if f.get("sA", 0) > f.get("sB", 0) else (f["b"], f["a"])
+        if podium_tids and podium_tids[0]:
+            if winner != podium_tids[0]:
+                warn(f"{S['year']}: bracket final winner != podium champion")
+        else:
+            # final played but Yahoo's podium not scraped: take it from the bracket
+            third = [g for g in games if g["round"] == "3rd Place Game" and "b" in g]
+            podium_tids = [winner, loser]
+            if third:
+                t = third[-1]
+                podium_tids.append(t["a"] if t.get("sA", 0) > t.get("sB", 0) else t["b"])
+            note(f"{S['year']}: podium taken from the bracket (no podium table in the scrape)")
+    out = {"games": games, "podium": podium_tids}
+    if upcoming:
+        out["upcoming"] = upcoming
+    return out
 
 
 def build_sacko(y, S, cfg, teams, byname, reg, settings, weeks):
@@ -554,7 +587,7 @@ def parse_settings(S):
     if len(tables) > 1:
         for row in tables[1].get("r", []):
             if len(row) >= 2 and row[0]:
-                key = re.sub(r"Yahoo Default$", "", row[0]).strip()
+                key = re.sub(r"\(?Yahoo Default(?::[^)]*\))?$", "", row[0]).strip()
                 scoring[key] = row[1]
     playoff = kv.get("Playoffs", "")
     pm = re.search(r"(\d+) teams? - Week (\d+)", playoff)
@@ -673,8 +706,8 @@ def build():
 
         if settings.get("league_name"):
             name_history.append({"year": int(y), "name": settings["league_name"]})
-        # a season with no bracket games yet is still being played
-        in_progress = not playoffs["games"]
+        # a season is still being played until its championship game is in
+        in_progress = not any(g["round"] == "Final" and "b" in g for g in playoffs["games"])
         if in_progress:
             playoffs["podium"] = []
         champ_tid = None if in_progress else (playoffs.get("podium") or [None])[0]

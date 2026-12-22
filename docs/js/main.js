@@ -475,6 +475,8 @@ views.now = () => {
     {h: "Career finish", num: 1, val: r => r.finq ?? -1, fmt: r => r.finq == null ? `<span class="dim">rookie</span>` : num(r.finq, 0) + "%"},
   ];
   const latest = played ? Math.max(...weeks) : null;
+  // last finished postseason week: Yahoo's bracket or the league's Sacko Bowl
+  const poWeek = Math.max(0, ...s.playoffs.games.filter(g => g.b).map(g => g.week || 0), s.sacko?.through || 0);
   const sched = s.schedule || [];
   const nextWeek = sched.filter(g => g.w > (latest || 0)).map(g => g.w).sort((a, b) => a - b)[0] ?? null;
   const upcoming = nextWeek ? sched.filter(g => g.w === nextWeek) : [];
@@ -683,7 +685,7 @@ views.now = () => {
   const yearRows = played ? gameRows().filter(r => r.year === +y) : [];
   const topWeek = yearRows.length ? yearRows.reduce((m, r) => r.score > m.score ? r : m, yearRows[0]) : null;
   return `
-  <p class="kicker">${y} · ${s.in_progress ? (played ? "through week " + latest : "season underway") : "final"}</p>
+  <p class="kicker">${y} · ${s.in_progress ? (played ? (poWeek > latest ? "playoffs · " : "") + "through week " + Math.max(latest, poWeek) : "season underway") : "final"}</p>
   <h1>This Season</h1>
   <p class="sub">${n} teams · ${esc(pprFmt(s.settings.ppr))} PPR · ${s.settings.playoff_teams ?? "?"}-team playoffs from week ${s.settings.playoff_start ?? "?"}.
     ${played ? `League weekly average so far: ${num(s.season_mean_score)}.` : "Drafted and ready — first results land once week 1 wraps up Monday night."}</p>
@@ -717,7 +719,13 @@ views.now = () => {
     const sacko = sackoHTML(y);
     if (!s.in_progress) return sacko;
     const odds = remaining.length ? Object.fromEntries(projRows.map(r => [r.tid, r.settled.out ? 0 : r.settled.clinched ? 100 : r.po])) : {};
-    return projectedBracketHTML(y, odds) + (sacko || projectedBracketHTML(y, odds, true));
+    // once a playoff game has been played, show the bracket as it stands
+    const np = s.settings.playoff_teams || 6;
+    const bracket = s.playoffs.games.some(g => g.b) ? `
+  <h2>The playoff bracket <span class="dim small">${np}-team bracket · through week ${Math.max(...s.playoffs.games.filter(g => g.b).map(g => g.week || 0))}</span></h2>
+  <p class="sub">The bracket as it stands, straight from Yahoo. Winners are in bold, and games still to be played show no score.</p>
+  ${bracketHTML(y, true)}` : projectedBracketHTML(y, odds);
+    return bracket + (sacko || projectedBracketHTML(y, odds, true));
   })()}
   ${played ? rosterHTML(y) : ""}
   ${bumpChart}
@@ -776,28 +784,54 @@ views.seasons = () => `
   }).join("")}
   </div>`;
 
-function bracketHTML(y) {
+// The championship bracket from Yahoo's Playoffs tab. With live = true it is
+// drawn as it stands part-way through: finished games, then the games Yahoo
+// has already paired up (no scores yet), then placeholders for what is left.
+function bracketHTML(y, live = false) {
   const s = L.seasons[y];
-  const games = s.playoffs.games;
+  const games = s.playoffs.games.concat(live ? (s.playoffs.upcoming || []) : []);
   if (!games.length) return `<p class="dim">No bracket data.</p>`;
   const main = ["Quarterfinal", "Semifinal", "Final"];
   const side = g => {
     const win = g.sA != null && g.sB != null ? (g.sA > g.sB ? "a" : "b") : null;
     const row = (seed, tid, sc, w) => `<div class="side ${w ? "win" : ""}">
       <span class="seed num">${seed ?? ""}</span><span class="t">${esc(teamOf(y, tid))}</span>
-      <span class="s">${sc != null ? num(sc) : "Bye"}</span></div>`;
+      <span class="s">${sc != null ? num(sc) : g.b ? "" : "Bye"}</span></div>`;
     let h = row(g.seedA, g.a, g.sA, win === "a");
     if (g.b) h += row(g.seedB, g.b, g.sB, win === "b");
     return `<div class="game">${h}</div>`;
   };
-  const cols = main.filter(r => games.some(g => g.round === r)).map(r => `
-    <div class="round"><div class="round-title">${r}${(() => {const wk = games.find(g => g.round === r)?.week; return wk ? " · wk " + wk : "";})()}</div>
-    ${games.filter(g => g.round === r).map(side).join("")}</div>`);
+  const tbd = (a, b) => `<div class="game">${[a, b].map(x =>
+    `<div class="side"><span class="seed"></span><span class="t dim small">${x}</span><span class="s"></span></div>`).join("")}</div>`;
+  const of = g => `${g.seedA}/${g.seedB}`;
+  const first = main.findIndex(r => games.some(g => g.round === r));
+  const cols = [];
+  let prev = null, prevWk = null;
+  main.forEach((r, i) => {
+    const gs = games.filter(g => g.round === r);
+    if (!gs.length && !(live && first >= 0 && i > first)) return;
+    const wk = gs.find(g => g.week)?.week ?? (prevWk ? prevWk + 1 : null);
+    // a round Yahoo has not paired up yet: one game per two entries in the round before
+    let body = gs.map(side).join("");
+    if (!gs.length && prev) {
+      const feed = prev.map(g => g.b ? `Winner of ${of(g)}` : esc(teamOf(y, g.a)));
+      body = "";
+      for (let j = 0; j + 1 < feed.length; j += 2) body += tbd(feed[j], feed[j + 1]);
+      if (!body) return;
+    }
+    cols.push(`<div class="round"><div class="round-title">${r}${wk ? " · wk " + wk : ""}</div>${body}</div>`);
+    prev = gs.length ? gs : null; prevWk = wk;
+  });
   const cons = games.filter(g => /Place Game/.test(g.round));
-  if (cons.length) {
-    cols.push(`<div class="round"><div class="round-title">Consolations</div>${cons.map(g =>
-      `<div><div class="round-title" style="font-size:10.5px;margin-bottom:3px">${esc(g.round)}</div>${side(g)}</div>`).join("")}</div>`);
+  const title = g => `<div class="round-title" style="font-size:10.5px;margin-bottom:3px">${esc(g.round)}${live && g.week ? " · wk " + g.week : ""}</div>`;
+  let consBody = cons.map(g => `<div>${title(g)}${side(g)}</div>`).join("");
+  // semifinal losers meet for 3rd in the final week
+  const semis = games.filter(g => g.round === "Semifinal" && g.b);
+  if (live && semis.length === 2 && !cons.some(g => g.round === "3rd Place Game") && !games.some(g => g.round === "Final")) {
+    const wk = semis[0].week ? semis[0].week + 1 : null;
+    consBody += `<div>${title({round: "3rd Place Game", week: wk})}${tbd(`Loser of ${of(semis[0])}`, `Loser of ${of(semis[1])}`)}</div>`;
   }
+  if (consBody) cols.push(`<div class="round"><div class="round-title">${live ? "Placement games" : "Consolations"}</div>${consBody}</div>`);
   return `<div class="bracket">${cols.join("")}</div>`;
 }
 
@@ -1085,7 +1119,9 @@ views.season = (y) => {
   ${s.in_progress ? `<div class="statrow">
     <div class="stat green"><div class="v num">${s.weeks.length}</div><div class="l">Weeks completed</div></div>
     <div class="stat"><div class="v num">${s.matchups.length}</div><div class="l">Games played so far</div></div>
-  </div>` : `<div class="statrow">
+  </div>${s.playoffs.games.some(g => g.b) ? `
+  <h2>Playoffs <span class="dim small">so far</span></h2>
+  ${bracketHTML(y, true)}` : ""}` : `<div class="statrow">
     ${pod.map((tid, i) => tid ? `<div class="stat ${i === 0 ? "gold" : ""}">
       <div class="v">${["🏆", "🥈", "🥉"][i]} ${esc(teamOf(y, tid))}</div>
       <div class="l">${["Champion", "Runner-up", "Third place"][i]} — ${mdisp(mgrOfTeam(y, tid))}</div></div>` : "").join("")}
