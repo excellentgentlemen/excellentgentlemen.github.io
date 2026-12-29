@@ -1061,12 +1061,14 @@ function sackoHTML(y) {
   const weeks = [...new Set(k.games.map(g => g.week))].sort((a, b) => a - b);
   const inWeek1 = new Set(k.games.filter(g => g.week === k.start).flatMap(g => [g.ta, g.tb]));
   const byes = seeds.filter(sd => !inWeek1.has(k.seeds[sd]));
-  const safeByes = byes.filter(sd => !k.games.some(g => (g.a.seed === sd || g.b.seed === sd) && dest(g, "l") === "plays for last"));
+  // which bye teams are out of the running for last place, as things stand
+  const stillIn = new Set(k.last_alive);
+  const safeByes = byes.filter(sd => !stillIn.has(k.seeds[sd]));
   const list = a => a.length < 3 ? a.join(" and ") : a.slice(0, -1).join(", ") + ", and " + a[a.length - 1];
   const byeCard = byes.length ? `<div><div class="round-title" style="font-size:10.5px;margin-bottom:3px">Byes</div>
     <div class="game">${byes.map(sd => { const tid = k.seeds[sd]; return `<div class="side"><span class="seed num">${sd}</span><span class="t">${esc(teamOf(y, tid))}
       <span class="dim small">${mdisp(mgrOfTeam(y, tid))}</span></span><span class="s small"><span class="num">${rec(r[tid].w, r[tid].l, r[tid].t)}</span></span></div>`; }).join("")}</div>
-    <div class="game-cap">${safeByes.length ? `${list(safeByes)}: safe from last place` : ""}${safeByes.length < byes.length ? ` · ${list(byes.filter(sd => !safeByes.includes(sd)))}: still in it` : ""}</div></div>` : "";
+    <div class="game-cap">${safeByes.length ? `${list(safeByes)}: safe from last place` : ""}${safeByes.length < byes.length && !k.complete ? ` · ${list(byes.filter(sd => !safeByes.includes(sd)))}: still in it` : ""}</div></div>` : "";
   const cols = weeks.map((w, i) => `<div class="round"><div class="round-title">Week ${w}${i === weeks.length - 1 ? " · place games" : ""}</div>
     ${k.games.filter(g => g.week === w).map(card).join("")}${i ? "" : byeCard}</div>`);
   const nm = tid => `<span><b>${seedOf[tid]}.</b> ${esc(teamOf(y, tid))}</span>`;
