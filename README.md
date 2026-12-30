@@ -50,3 +50,15 @@ bracket, so each game is decided by the two teams' own Yahoo scores that week.
   and, once all four place games are in, replaces Yahoo's final rank for those
   eight teams with the Sacko Bowl places. Yahoo's number is kept as `yahoo_rank`.
 - The site shows it on This Season and on the season page (`sackoHTML` in `docs/js/main.js`).
+
+
+## Scorathon
+
+A one-week, whole-league high-score contest with a new name each year (2026: the
+Metapod Week 17 Memorial Fund Championship Weekend Scholarship Scorathon). All
+teams are in, and the highest score that week wins.
+
+- `data/scorathon.json` holds each season's name and week, and can hold hand-entered scores.
+- Scores come from the same `week_scores` scrape the Sacko Bowl uses.
+- `scripts/build_data.py` (`build_scorathon`) publishes the result once every team's week is final.
+- The site shows it on This Season, on the season page, and on Honors (`scorathonHTML` in `docs/js/main.js`).

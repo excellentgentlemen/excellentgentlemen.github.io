@@ -1,0 +1,9 @@
+{
+  "_about": "A one-week, whole-league high-score contest: every team is in, and the highest score that week wins. One entry per season that holds one, with that year's name and week. scripts/build_data.py reads this file (build_scorathon).",
+  "_scores": "Normally leave scores empty: each team's score for the week comes from the scrape. To enter or correct one by hand, add \"team name or team id\": points. A score entered here wins over the scraped one.",
+  "2026": {
+    "name": "Metapod Week 17 Memorial Fund Championship Weekend Scholarship Scorathon",
+    "week": 17,
+    "scores": {}
+  }
+}

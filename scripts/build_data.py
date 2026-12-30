@@ -17,6 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RAW = ROOT / "data" / "raw" / "scraped" / "egl_all.json"
 SACKO = ROOT / "data" / "sacko_bowl.json"
+SCORATHON = ROOT / "data" / "scorathon.json"
 OUT = ROOT / "docs" / "data"
 OUT.mkdir(parents=True, exist_ok=True)
 
@@ -548,6 +549,39 @@ def build_sacko(y, S, cfg, teams, byname, reg, settings, weeks):
     }
 
 
+def build_scorathon(y, S, cfg, teams, byname):
+    """A one-week, whole-league high-score contest, named anew each year
+    (2026: the Metapod Week 17 Memorial Fund Championship Weekend Scholarship
+    Scorathon). Every team is in, whatever game it has that week, and the
+    highest score wins. Scores are each team's own Yahoo total for the week:
+    from the scrape (week_scores, used once every starter's game is final) or
+    entered by hand in data/scorathon.json, which wins. Nothing is published
+    until all teams have a score. Teams tied for the top score share the win.
+    """
+    c = cfg.get(str(y))
+    if not c:
+        return None
+    week = int(c["week"])
+    scores = {}
+    for tid, v in ((S.get("week_scores") or {}).get(str(week)) or {}).items():
+        if tid in teams and isinstance(v, dict) and v.get("starters") and v.get("pending") == 0:
+            scores[tid] = round(float(v["pts"]), 2)
+    for key, v in (c.get("scores") or {}).items():
+        tid = key if key in teams else byname.get(norm(key))
+        if tid not in teams:
+            warn(f"{y} Scorathon: '{key}' is not a team in this season")
+            continue
+        scores[tid] = round(float(v), 2)
+    out = {"name": c["name"], "week": week, "complete": len(scores) == len(teams)}
+    if out["complete"]:
+        top = max(scores.values())
+        out["scores"] = scores
+        out["winners"] = [t for t in teams if scores[t] == top]
+    elif scores:
+        warn(f"{y} Scorathon: week {week} scores for only {len(scores)} of {len(teams)} teams, not published")
+    return out
+
+
 def parse_draft(S, byname, teams):
     picks, slots = [], {}
     rounds = S.get("draft") or []
@@ -617,6 +651,7 @@ def build():
     raw = json.loads(RAW.read_text(encoding="utf-8"))
     years = sorted(k for k in raw if k.isdigit())
     sacko_cfg = json.loads(SACKO.read_text(encoding="utf-8")) if SACKO.exists() else {}
+    scorathon_cfg = json.loads(SCORATHON.read_text(encoding="utf-8")) if SCORATHON.exists() else {}
 
     seasons = {}
     name_history = []
@@ -736,6 +771,9 @@ def build():
         }
         if sacko:
             seasons[y]["sacko"] = sacko
+        scorathon = build_scorathon(y, S, scorathon_cfg, teams, byname)
+        if scorathon:
+            seasons[y]["scorathon"] = scorathon
 
     # ---- manager registry ------------------------------------------------
     managers = {}
@@ -970,6 +1008,13 @@ def build():
         if sk["places"]:
             print("  places: " + ", ".join(f"{p}. {tn(t)}" for t, p in sorted(sk["places"].items(), key=lambda x: x[1])))
         print("  can still finish last: " + ", ".join(tn(t) for t in sk["last_alive"]))
+    for y in years:
+        sc = seasons[y].get("scorathon")
+        if not sc:
+            continue
+        tn = lambda t: seasons[y]["teams"][t]["name"]
+        print(f"\n{y} {sc['name']} (week {sc['week']}): " + (
+            "won by " + " and ".join(f"{tn(t)} ({sc['scores'][t]})" for t in sc["winners"]) if sc["complete"] else "not played yet"))
     if NOTES:
         print("\nNotes:")
         for n in NOTES:

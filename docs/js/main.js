@@ -717,7 +717,7 @@ views.now = () => {
     if (!played) return "";
     // a season with its own Sacko Bowl shows that in place of Yahoo's consolation bracket
     const sacko = sackoHTML(y);
-    if (!s.in_progress) return sacko;
+    if (!s.in_progress) return sacko + scorathonHTML(y);
     const odds = remaining.length ? Object.fromEntries(projRows.map(r => [r.tid, r.settled.out ? 0 : r.settled.clinched ? 100 : r.po])) : {};
     // once a playoff game has been played, show the bracket as it stands
     const np = s.settings.playoff_teams || 6;
@@ -725,7 +725,7 @@ views.now = () => {
   <h2>The playoff bracket <span class="dim small">${np}-team bracket · through week ${Math.max(...s.playoffs.games.filter(g => g.b).map(g => g.week || 0))}</span></h2>
   <p class="sub">The bracket as it stands, straight from Yahoo. Winners are in bold, and games still to be played show no score.</p>
   ${bracketHTML(y, true)}` : projectedBracketHTML(y, odds);
-    return bracket + (sacko || projectedBracketHTML(y, odds, true));
+    return bracket + (sacko || projectedBracketHTML(y, odds, true)) + scorathonHTML(y);
   })()}
   ${played ? rosterHTML(y) : ""}
   ${bumpChart}
@@ -1086,6 +1086,32 @@ function sackoHTML(y) {
   <p class="note" style="margin-top:10px">This bracket is run by the league, not by Yahoo. Each game is decided by the two teams' Yahoo scores that week, whoever Yahoo has them playing, so every team keeps setting a lineup. Its results set ${ord(seeds[0])} through ${ord(lastPlace)} place in the league history, in place of Yahoo's own consolation bracket.</p>`;
 }
 
+// The Scorathon: a one-week, whole-league high-score contest with a new name
+// each year. Every team is in, whatever game it has that week, and the highest
+// score wins. Built by scripts/build_data.py from data/scorathon.json.
+function scorathonHTML(y) {
+  const s = L.seasons[y], k = s.scorathon;
+  if (!k) return "";
+  const n = Object.keys(s.teams).length;
+  const head = `
+  <h2>${esc(k.name)} <span class="dim small">week ${k.week} · ${k.complete ? "final" : "not played yet"}</span></h2>
+  <p class="sub">Whoever scores the most points in week ${k.week} wins it. All ${n} teams are in, whatever game they have that week.</p>`;
+  if (!k.complete) return head + `<p class="note">Scores go up here once week ${k.week} is final.</p>`;
+  const win = new Set(k.winners);
+  const rows = Object.keys(k.scores).map(tid => ({tid, team: teamOf(y, tid), mk: mgrOfTeam(y, tid), pts: k.scores[tid]}))
+    .sort((a, b) => b.pts - a.pts);
+  rows.forEach((r, i) => { r.rank = i && rows[i - 1].pts === r.pts ? rows[i - 1].rank : i + 1; });
+  return head + `
+  <div class="statrow">${k.winners.map(tid => `<div class="stat gold"><div class="v">${esc(teamOf(y, tid))}</div>
+    <div class="l">${k.winners.length > 1 ? "Co-winner" : "Winner"} — ${num(k.scores[tid])} points, ${mdisp(mgrOfTeam(y, tid))}</div></div>`).join("")}</div>
+  ${table([
+    {h: "#", num: 1, val: r => r.rank},
+    {h: "Team", val: r => r.team, fmt: r => win.has(r.tid) ? `<b>${esc(r.team)}</b>` : esc(r.team)},
+    {h: "Manager", val: r => mname(r.mk), fmt: r => mlink(r.mk)},
+    {h: `Week ${k.week} pts`, num: 1, val: r => r.pts, fmt: r => num(r.pts)},
+  ], rows, {sortCol: 0, sortDir: 1})}`;
+}
+
 views.season = (y) => {
   const s = L.seasons[y];
   if (!s) return `<p>Unknown season.</p>`;
@@ -1132,6 +1158,7 @@ views.season = (y) => {
   <h2>Playoffs</h2>
   ${bracketHTML(y)}`}
   ${sackoHTML(y)}
+  ${scorathonHTML(y)}
 
   <h2>Standings${s.in_progress ? " so far" : ""}</h2>
   ${table(cols, rows, {sortCol: 0, sortDir: 1})}
@@ -1671,6 +1698,15 @@ views.manager = (mk) => {
 };
 
 views.honors = () => {
+  // one row per Scorathon winner (co-winners each get a row); a season whose
+  // Scorathon has not been played yet shows as pending
+  const scorathons = [];
+  for (const y of Object.keys(L.seasons)) {
+    const k = L.seasons[y].scorathon;
+    if (!k) continue;
+    if (!k.complete) { scorathons.push({y: +y, name: k.name, week: k.week}); continue; }
+    for (const tid of k.winners) scorathons.push({y: +y, name: k.name, week: k.week, team: teamOf(y, tid), mk: mgrOfTeam(y, tid), pts: k.scores[tid]});
+  }
   const ys = years();
   const add = (map, mk, y) => { if (mk && inc(mk)) (map[mk] = map[mk] || []).push(+y); };
   const titles = {}, regs = {}, pts = {}, paT = {}, divs = {};
@@ -1787,6 +1823,16 @@ views.honors = () => {
       <h3>#${deepestSeed} seed — ${cinderellas.map(c => esc(c.team)).join(" & ")}</h3>
       <p class="dim small">${cinderellas.map(c => `<a href="#/season/${c.y}">${c.y}</a> (${mdisp(c.mk)})`).join(" · ")} — snuck into the playoffs, left with the trophy.</p></div>
   </div>
+
+  ${scorathons.length ? `<h2>The Scorathon <span class="dim small">most points in one week, all teams in</span></h2>
+  ${table([
+    {h: "Year", num: 1, val: r => r.y, fmt: r => `<a href="#/season/${r.y}">${r.y}</a>`},
+    {h: "Event", val: r => r.name, fmt: r => esc(r.name)},
+    {h: "Week", num: 1, val: r => r.week},
+    {h: "Winner", val: r => r.team || "", fmt: r => r.team ? esc(r.team) : `<span class="dim">not played yet</span>`},
+    {h: "Manager", val: r => r.mk ? mname(r.mk) : "", fmt: r => r.mk ? mlink(r.mk) : ""},
+    {h: "Pts", num: 1, val: r => r.pts ?? -1, fmt: r => r.pts == null ? "" : num(r.pts)},
+  ], scorathons, {sortCol: 0, sortDir: -1})}` : ""}
 
   <h2>💀 The Sacko Shrine <span class="dim small">last place, immortalized</span></h2>
   ${sackoKing && sackoKing[1] > 1 ? `<p class="note">Reigning shrine benefactor: <b>${mdisp(sackoKing[0])}</b> with ${sackoKing[1]} last-place finishes.</p>` : ""}
