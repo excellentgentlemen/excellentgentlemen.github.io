@@ -1095,7 +1095,7 @@ function scorathonHTML(y) {
   const n = Object.keys(s.teams).length;
   const head = `
   <h2>${esc(k.name)} <span class="dim small">week ${k.week} · ${k.complete ? "final" : "not played yet"}</span></h2>
-  <p class="sub">Whoever scores the most points in week ${k.week} wins it. All ${n} teams are in, whatever game they have that week.</p>`;
+  <p class="sub">Whoever scores the most points in week ${k.week} wins it. All ${n} teams are in, including the ones with no Yahoo game that week. Each team's score is its own starting lineup's total.</p>`;
   if (!k.complete) return head + `<p class="note">Scores go up here once week ${k.week} is final.</p>`;
   const win = new Set(k.winners);
   const rows = Object.keys(k.scores).map(tid => ({tid, team: teamOf(y, tid), mk: mgrOfTeam(y, tid), pts: k.scores[tid]}))
