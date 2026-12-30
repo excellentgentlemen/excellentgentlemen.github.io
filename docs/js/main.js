@@ -756,6 +756,7 @@ views.now = () => {
     <span>“Over wire” = points above that replacement level (0 = no better than a free agent). “Slot deserved” = the Nth-best over-wire figure among drafted players, N = overall pick.</span>
     <span>Players dropped after the draft still count for whoever drafted them.</span></p>`;
   })()}
+  ${played ? draftRankHTML(y, Math.max(latest || 0, poWeek)) : ""}
 
   <h2>The ${y} draft <span class="dim small">round 1</span></h2>
   ${(() => {
@@ -765,6 +766,48 @@ views.now = () => {
   })()}
   <p class="small" style="margin-top:14px"><a class="chip plain" href="#/season/${y}">Full ${y} season page →</a> &nbsp;<a class="chip plain" href="#/draft?y=${y}">${y} draft board →</a></p>`;
 };
+
+// Every team's draft, graded on what its picks have scored so far: the sum of
+// the report card's per-pick Value (points over the waiver wire, minus what
+// each draft slot should have returned). Drafted players with no season stats
+// sit below the wire at slots worth nothing, so they add nothing either way.
+function draftRankHTML(y, throughWeek) {
+  const s = L.seasons[y], dv = s.draft_value;
+  if (!dv || !dv.rows.length) return "";
+  const by = {};
+  for (const r of dv.rows) (by[r.tid] = by[r.tid] || []).push(r);
+  const nPicks = {};
+  for (const pk of s.draft.picks) nPicks[pk[3]] = (nPicks[pk[3]] || 0) + 1;
+  const sum = (a, f) => a.reduce((t, r) => t + f(r), 0);
+  const rows = Object.keys(by).map(tid => {
+    const picks = by[tid];
+    const best = picks.reduce((m, r) => r.value > m.value ? r : m, picks[0]);
+    const worst = picks.reduce((m, r) => r.value < m.value ? r : m, picks[0]);
+    return {tid, team: teamOf(y, tid), mk: mgrOfTeam(y, tid), value: sum(picks, r => r.value), vorp: sum(picks, r => r.vorp),
+      slot: sum(picks, r => r.expected), hits: picks.filter(r => r.value > 0).length, n: nPicks[tid] || picks.length, best, worst,
+      seed: s.reg[tid] ? s.reg[tid].reg_rank : null};
+  }).sort((a, b) => b.value - a.value);
+  rows.forEach((r, i) => { r.rank = i + 1; });
+  const signed = v => `<b class="${v >= 0 ? "pos" : "neg"}">${v > 0 ? "+" : ""}${num(v, 1)}</b>`;
+  const pick = r => `${esc(r.player)} <span class="dim small">rd ${r.round}, ${r.value > 0 ? "+" : ""}${num(r.value, 1)}</span>`;
+  const top = rows[0], last = rows[rows.length - 1];
+  return `<h2>Draft rankings <span class="dim small">every team's draft, graded on the season${throughWeek ? ` through week ${throughWeek}` : ""}</span></h2>
+  <div class="statrow">
+    <div class="stat green"><div class="v">${esc(top.team)}</div><div class="l">Best draft — ${top.value > 0 ? "+" : ""}${num(top.value, 1)}, ${mdisp(top.mk)}</div></div>
+    <div class="stat"><div class="v">${esc(last.team)}</div><div class="l">Worst draft — ${num(last.value, 1)}, ${mdisp(last.mk)}</div></div>
+  </div>
+  <p class="sub"><b>Draft value</b> adds up the Value column of the report card above for all of a team's picks: the points its picks scored over the waiver wire, minus what its draft slots should have returned. Above zero means the team got more from its picks than its draft position deserved. It adds up to zero across the league.</p>
+  ${table([
+    {h: "#", num: 1, val: r => r.rank},
+    {h: "Team", val: r => r.team, fmt: r => `${esc(r.team)} <span class="dim small">${mdisp(r.mk)}</span>`},
+    {h: "Draft value", num: 1, val: r => r.value, fmt: r => signed(r.value)},
+    {h: "Hits", num: 1, val: r => r.hits, fmt: r => `${r.hits} <span class="dim small">of ${r.n}</span>`},
+    {h: "Best pick", val: r => r.best.value, fmt: r => pick(r.best)},
+    {h: "Worst pick", val: r => r.worst.value, fmt: r => pick(r.worst)},
+    {h: "Seed", num: 1, val: r => r.seed ?? 99, fmt: r => r.seed ?? "—"},
+  ], rows, {sortCol: 0, sortDir: 1})}
+  <p class="legend"><span>“Hits” = picks that returned more than their draft slot deserved.</span><span>Best and worst pick show the round and that pick's value.</span><span>Players count for the team that drafted them, even if they were dropped or traded later.</span><span>“Seed” = regular-season finish.</span></p>`;
+}
 
 views.seasons = () => `
   <p class="kicker">Archive</p>
