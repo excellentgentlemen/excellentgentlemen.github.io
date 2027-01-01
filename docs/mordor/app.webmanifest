@@ -1,0 +1,25 @@
+{
+ "name": "Walk to Mordor",
+ "short_name": "Walk to Mordor",
+ "display": "standalone",
+ "background_color": "#dce6c3",
+ "theme_color": "#dce6c3",
+ "icons": [
+  {
+   "src": "icon192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "icon512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "icon512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
