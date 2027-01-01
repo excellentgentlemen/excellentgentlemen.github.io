@@ -5,14 +5,14 @@
 <meta name="apple-mobile-web-app-title" content="Walk to Mordor">
 <meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#dce6c3"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c2617">
-<link rel="apple-touch-icon" sizes="180x180" href="icon.png"><link rel="icon" type="image/png" href="icon.png">
+<script>/* A new address each time, so an iPhone never falls back on an icon it failed to keep. */document.write('<link rel="apple-touch-icon" href="https://excellentgentlemen.github.io/mordor/icon.png?v='+Date.now()+'">')</script><noscript><link rel="apple-touch-icon" href="icon.png"></noscript><link rel="icon" type="image/png" href="icon.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Fondamento&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#dce6c3,#1c2617);--ink:light-dark(#1f2e19,#edf3de);--soft:light-dark(#46573a,#bccaa6);--card:light-dark(#edf2e0,#26321f);--line:light-dark(#a9ba87,#435237);--go:light-dark(#2c5a28,#aed283);--goink:light-dark(#f5f9e9,#16200f)}
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.4 "Alegreya Sans",system-ui,sans-serif}
 #app{position:fixed;inset:0;padding-top:env(safe-area-inset-top);background:var(--bg)}#app iframe{display:block;width:100%;height:100%;border:0}
 #wait{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:var(--bg);transition:opacity .35s}#wait.off{opacity:0;pointer-events:none}#wait img{width:112px;height:112px;border-radius:25px;box-shadow:0 2px 10px #0006;margin-bottom:10px}#wait b{font:400 32px/1.1 Fondamento,"Palatino Linotype",serif}#wait span{color:var(--soft)}#wait span:after{content:"...";display:inline-block;width:1.2em;text-align:left;overflow:hidden;vertical-align:bottom;animation:d 1.5s steps(4,jump-none) infinite}@keyframes d{from{width:0}}@media(prefers-reduced-motion:reduce){#wait span:after{animation:none}}
-main{max-width:440px;margin:auto;padding:28px 18px 60px}.top{display:flex;gap:16px;align-items:center}.top img{width:84px;height:84px;border-radius:19px;box-shadow:0 2px 8px #0006}
+main{position:relative;max-width:440px;margin:auto;padding:28px 18px 60px}.top{display:flex;gap:16px;align-items:center}.top img{width:84px;height:84px;border-radius:19px;box-shadow:0 2px 8px #0006}
 h1{font:400 34px/1.05 Fondamento,"Palatino Linotype",serif;margin:0}.top p{margin:4px 0 0;color:var(--soft)}
 ol{list-style:none;padding:0;margin:22px 0;counter-reset:n}li{counter-increment:n;position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px 8px 14px 7px/8px 13px 7px 12px;padding:12px 14px 12px 56px;margin:0 0 10px}
 li:before{content:counter(n);position:absolute;left:13px;top:12px;width:30px;height:30px;border-radius:50%;background:var(--go);color:var(--goink);display:grid;place-items:center;font-weight:700}
@@ -30,7 +30,7 @@ a{display:flex;align-items:center;justify-content:center;min-height:48px;border:
 <li><b>Tap Install or Add</b>Then open it from your Home Screen.</li></ol></div>
 <p class="w"><b>You should see the volcano before you tap Add.</b> If you have an older icon that is just a W, delete that one.</p>
 <a id="open">Back to the challenge</a></main>
-<main id="no" hidden><h1>This link is missing something</h1><p>Open the step challenge page and tap Get the app.</p></main>
+<main id="no" hidden><h1>This link is missing something</h1><p>Ask for the full link to the step challenge.</p></main>
 <script>
 (function(){
   // Android takes its icon from a manifest. iPhones use the icon above, and keep this exact address.
@@ -38,13 +38,34 @@ a{display:flex;align-items:center;justify-content:center;min-height:48px;border:
   if(droid){var l=document.createElement('link');l.rel='manifest';l.href='app.webmanifest';document.head.appendChild(l);document.getElementById('ios').hidden=true;document.getElementById('and').hidden=false}
   window.addEventListener('beforeinstallprompt',function(e){if(!droid)return;e.preventDefault();ask=e;document.getElementById('inst').hidden=false});
   document.getElementById('inst').onclick=function(){if(ask){ask.prompt();ask=null;this.hidden=true}};
-  var $=function(i){return document.getElementById(i)},q=new URLSearchParams(location.search),id=q.get('id')||'',me=(q.get('me')||'').slice(0,24);
+  var $=function(i){return document.getElementById(i)},q=new URLSearchParams(location.search),id=q.get('id')||'',kept=null,me=(q.get('me')||'').slice(0,24),app=!!navigator.standalone||matchMedia('(display-mode:standalone)').matches;
   if(!/^[A-Za-z0-9_-]{40,120}$/.test(id)){$('no').hidden=false;return}
-  var url='https://script.google.com/macros/s/'+id+'/exec?'+(me?'me='+encodeURIComponent(me):''),app=url+(me?'&':'')+'app=1';
-  if(navigator.standalone||matchMedia('(display-mode:standalone)').matches){
-    var put=function(){var f=document.createElement('iframe');f.src=app;f.title='Walk to Mordor';f.allow='clipboard-write';$('wait').hidden=false;$('wait').className='';clearTimeout(t);t=setTimeout(off,15000);f.onload=function(){clearTimeout(t);t=setTimeout(off,500)};$('app').replaceChildren(f)},t=0,off=function(){$('wait').className='off'};
-    $('app').hidden=false;put();
-    var away=0;document.addEventListener('visibilitychange',function(){if(document.hidden)away=Date.now();else if(away&&Date.now()-away>36e5)put()});
-  }else{$('how').hidden=false;$('open').href=url;$('who').textContent=me?'This will open as '+me+'.':'Three taps to put it on your phone.'}
+  var keep=function(v){kept=v;try{localStorage.setItem('me',v)}catch(e){}};
+  try{kept=localStorage.getItem('me')}catch(e){}
+  // The old page already knew who this is.
+  if(q.get('ok')==='1'&&me)keep(me);
+  // What this phone was told beats what the link says, because links get passed around.
+  if(kept!==null)me=kept;
+  // The address carries the name, so the app opens as the right person. This is a real page load each time, because an iPhone reads the icon when a page loads.
+  var link=function(how){return location.pathname+'?id='+id+(me?'&me='+encodeURIComponent(me):'')+(how?'&how='+how:'')},steps=/^\d+$/.test(q.get('how')||'')&&!app&&q.get('how');
+  if(location.pathname+location.search!==link(steps)&&!app){location.replace(link(steps));return}
+  var who=function(){$('who').textContent=me?'This will open as '+me+'.':'Tip: first tap your name in the travel log, then This is me. Then the app knows who you are.'};
+  if(steps){$('how').hidden=false;who();$('open').href=link('');return}
+  var t=0,off=function(){clearTimeout(t);$('wait').className='off'};
+  var put=function(){
+    var f=document.createElement('iframe'),sure=kept!==null&&kept===me&&me;
+    f.src='https://script.google.com/macros/s/'+id+'/exec?'+(app?'app=1':'frame=1')+(sure?'&sure=1':'')+(me?'&me='+encodeURIComponent(me):'');
+    f.title='Walk to Mordor';f.allow='clipboard-write';$('wait').hidden=false;$('wait').className='';clearTimeout(t);t=setTimeout(off,15000);
+    f.onload=function(){clearTimeout(t);t=setTimeout(off,2500)};$('app').replaceChildren(f);
+  };
+  window.addEventListener('message',function(e){
+    var d=e.data;if(!d||d.mordor!==1||!/^https:\/\/([a-z0-9-]+\.)*(script\.google\.com|googleusercontent\.com)$/.test(e.origin))return;
+    if(d.ready)off();
+    if(typeof d.me==='string'){me=d.me.slice(0,24);keep(me)}
+    if(d.how)location.href=link(Date.now());
+  });
+  // The iPhone reads the icon once this small page is done loading, so the challenge waits for that.
+  $('app').hidden=false;$('wait').hidden=false;if(document.readyState==='complete')put();else window.addEventListener('load',function(){setTimeout(put,0)});
+  var away=0;document.addEventListener('visibilitychange',function(){if(document.hidden)away=Date.now();else if(away&&Date.now()-away>36e5)put()});
 })();
 </script></body></html>
