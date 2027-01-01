@@ -11,6 +11,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#dce6c3,#1c2617);--ink:light-dark(#1f2e19,#edf3de);--soft:light-dark(#46573a,#bccaa6);--card:light-dark(#edf2e0,#26321f);--line:light-dark(#a9ba87,#435237);--go:light-dark(#2c5a28,#aed283);--goink:light-dark(#f5f9e9,#16200f)}
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.4 "Alegreya Sans",system-ui,sans-serif}
 #app{position:fixed;inset:0;padding-top:env(safe-area-inset-top);background:var(--bg)}#app iframe{display:block;width:100%;height:100%;border:0}
+#wait{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:var(--bg);transition:opacity .35s}#wait.off{opacity:0;pointer-events:none}#wait img{width:112px;height:112px;border-radius:25px;box-shadow:0 2px 10px #0006;margin-bottom:10px}#wait b{font:400 32px/1.1 Fondamento,"Palatino Linotype",serif}#wait span{color:var(--soft)}#wait span:after{content:"...";display:inline-block;width:1.2em;text-align:left;overflow:hidden;vertical-align:bottom;animation:d 1.5s steps(4,jump-none) infinite}@keyframes d{from{width:0}}@media(prefers-reduced-motion:reduce){#wait span:after{animation:none}}
 main{max-width:440px;margin:auto;padding:28px 18px 60px}.top{display:flex;gap:16px;align-items:center}.top img{width:84px;height:84px;border-radius:19px;box-shadow:0 2px 8px #0006}
 h1{font:400 34px/1.05 Fondamento,"Palatino Linotype",serif;margin:0}.top p{margin:4px 0 0;color:var(--soft)}
 ol{list-style:none;padding:0;margin:22px 0;counter-reset:n}li{counter-increment:n;position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px 8px 14px 7px/8px 13px 7px 12px;padding:12px 14px 12px 56px;margin:0 0 10px}
@@ -19,6 +20,7 @@ li b{display:block;font-size:20px}svg{width:22px;height:22px;vertical-align:-4px
 a{display:flex;align-items:center;justify-content:center;min-height:48px;border:1.5px solid var(--soft);border-radius:12px 7px 14px 8px;color:inherit;font-weight:700;text-decoration:none}button{display:block;width:100%;min-height:52px;margin:22px 0 0;border:0;border-radius:12px 7px 14px 8px;background:var(--go);color:var(--goink);font:inherit;font-size:20px;font-weight:700;cursor:pointer}.w{margin:0 0 18px;color:var(--soft)}.w b{color:var(--ink)}[hidden]{display:none!important}
 </style></head><body>
 <div id="app" hidden></div>
+<div id="wait" hidden role="status"><img src="icon.png" alt=""><b>Walk to Mordor</b><span>Getting the newest steps</span></div>
 <main id="how" hidden><div class="top"><img src="icon.png" alt=""><div><h1>Walk to Mordor</h1><p id="who"></p></div></div>
 <ol id="ios"><li><b>Tap the Share button</b>It is a square with an arrow pointing up. <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H5.500v12h13V9H16M12 15V2.500M8 6.200l4-3.900 4 3.900"/></svg> If you do not see it, tap the three dots first.</li>
 <li><b>Tap Add to Home Screen</b>If you do not see it, scroll down or tap View More.</li>
@@ -40,7 +42,7 @@ a{display:flex;align-items:center;justify-content:center;min-height:48px;border:
   if(!/^[A-Za-z0-9_-]{40,120}$/.test(id)){$('no').hidden=false;return}
   var url='https://script.google.com/macros/s/'+id+'/exec?'+(me?'me='+encodeURIComponent(me):''),app=url+(me?'&':'')+'app=1';
   if(navigator.standalone||matchMedia('(display-mode:standalone)').matches){
-    var put=function(){var f=document.createElement('iframe');f.src=app;f.title='Walk to Mordor';f.allow='clipboard-write';$('app').replaceChildren(f)};
+    var put=function(){var f=document.createElement('iframe');f.src=app;f.title='Walk to Mordor';f.allow='clipboard-write';$('wait').hidden=false;$('wait').className='';clearTimeout(t);t=setTimeout(off,15000);f.onload=function(){clearTimeout(t);t=setTimeout(off,500)};$('app').replaceChildren(f)},t=0,off=function(){$('wait').className='off'};
     $('app').hidden=false;put();
     var away=0;document.addEventListener('visibilitychange',function(){if(document.hidden)away=Date.now();else if(away&&Date.now()-away>36e5)put()});
   }else{$('how').hidden=false;$('open').href=url;$('who').textContent=me?'This will open as '+me+'.':'Three taps to put it on your phone.'}
