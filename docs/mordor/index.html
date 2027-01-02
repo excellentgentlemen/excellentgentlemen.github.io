@@ -12,6 +12,7 @@
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.4 "Alegreya Sans",system-ui,sans-serif}
 #app{position:fixed;inset:0;padding-top:env(safe-area-inset-top);background:var(--bg)}#app iframe{display:block;width:100%;height:100%;border:0}
 #wait{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;background:var(--bg);transition:opacity .35s}#wait.off{opacity:0;pointer-events:none}#wait img{width:112px;height:112px;border-radius:25px;box-shadow:0 2px 10px #0006;margin-bottom:10px}#wait b{font:400 32px/1.1 Fondamento,"Palatino Linotype",serif}#wait span{color:var(--soft)}#wait span:after{content:"...";display:inline-block;width:1.2em;text-align:left;overflow:hidden;vertical-align:bottom;animation:d 1.5s steps(4,jump-none) infinite}@keyframes d{from{width:0}}@media(prefers-reduced-motion:reduce){#wait span:after{animation:none}}
+#sheet{position:fixed;left:0;right:0;bottom:0;z-index:5;padding:18px 20px calc(18px + env(safe-area-inset-bottom));background:var(--card);border-top:1.5px solid var(--line);box-shadow:0 -6px 24px #0005}#sheet p{margin:0 auto 14px;max-width:400px}#sheet p b{display:block;font:400 26px/1.1 Fondamento,"Palatino Linotype",serif;margin-bottom:4px}#sheet a{max-width:400px;margin:0 auto;min-height:52px;border:0;background:var(--go);color:var(--goink);font-size:20px}#sheet button{max-width:400px;margin:8px auto 0;min-height:44px;background:none;color:var(--ink);font-size:18px;font-weight:500;text-decoration:underline}
 main{position:relative;max-width:440px;margin:auto;padding:28px 18px 60px}.top{display:flex;gap:16px;align-items:center}.top img{width:84px;height:84px;border-radius:19px;box-shadow:0 2px 8px #0006}
 h1{font:400 34px/1.05 Fondamento,"Palatino Linotype",serif;margin:0}.top p{margin:4px 0 0;color:var(--soft)}
 ol{list-style:none;padding:0;margin:22px 0;counter-reset:n}li{counter-increment:n;position:relative;background:var(--card);border:1px solid var(--line);border-radius:12px 8px 14px 7px/8px 13px 7px 12px;padding:12px 14px 12px 56px;margin:0 0 10px}
@@ -20,6 +21,7 @@ li b{display:block;font-size:20px}svg{width:22px;height:22px;vertical-align:-4px
 a{display:flex;align-items:center;justify-content:center;min-height:48px;border:1.5px solid var(--soft);border-radius:12px 7px 14px 8px;color:inherit;font-weight:700;text-decoration:none}button{display:block;width:100%;min-height:52px;margin:22px 0 0;border:0;border-radius:12px 7px 14px 8px;background:var(--go);color:var(--goink);font:inherit;font-size:20px;font-weight:700;cursor:pointer}.w{margin:0 0 18px;color:var(--soft)}.w b{color:var(--ink)}[hidden]{display:none!important}
 </style></head><body>
 <div id="app" hidden></div>
+<div id="sheet" hidden role="dialog" aria-label="Sync my steps"><p><b>Send your steps</b>Tap the button. Your phone opens Step Sync for a few seconds. When it says Synced, come back here.</p><a id="go">Open Step Sync</a><button id="nogo">Not now</button></div>
 <div id="wait" hidden role="status"><img src="icon.png" alt=""><b>Walk to Mordor</b><span>Getting the newest steps</span></div>
 <main id="how" hidden><div class="top"><img src="icon.png" alt=""><div><h1>Walk to Mordor</h1><p id="who"></p></div></div>
 <ol id="ios"><li><b>Tap the Share button</b>It is a square with an arrow pointing up. <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 9H5.500v12h13V9H16M12 15V2.500M8 6.200l4-3.900 4 3.900"/></svg> If you do not see it, tap the three dots first.</li>
@@ -63,9 +65,20 @@ a{display:flex;align-items:center;justify-content:center;min-height:48px;border:
     if(d.ready)off();
     if(typeof d.me==='string'){me=d.me.slice(0,24);keep(me)}
     if(d.how)location.href=link(Date.now());
+    // Sync my steps. Only the shortcut can read steps, so this opens it. If the phone does nothing, a plain link is offered.
+    if(typeof d.sync==='string'&&/^shortcuts:\/\/run-shortcut\?name=Step%20Sync(%201%20Day)?$/.test(d.sync)){
+      var direct=false;try{direct=localStorage.getItem('direct')==='1'}catch(x){}
+      sy=d.sync;used=false;$('go').href=sy;$('sheet').hidden=true;clearTimeout(st);st=setTimeout(function(){if(sy)$('sheet').hidden=false},direct?8000:1800);
+      try{location.href=sy}catch(x){}
+    }
   });
   // The iPhone reads the icon once this small page is done loading, so the challenge waits for that.
   $('app').hidden=false;$('wait').hidden=false;if(document.readyState==='complete')put();else window.addEventListener('load',function(){setTimeout(put,0)});
-  var away=0;document.addEventListener('visibilitychange',function(){if(document.hidden)away=Date.now();else if(away&&Date.now()-away>36e5)put()});
+  var sy='',used=false,st=0;
+  $('go').onclick=function(){used=true;setTimeout(function(){$('sheet').hidden=true},600)};$('nogo').onclick=function(){sy='';$('sheet').hidden=true};
+  var away=0;document.addEventListener('visibilitychange',function(){
+    if(document.hidden){away=Date.now();if(sy){clearTimeout(st);if(!used)try{localStorage.setItem('direct','1')}catch(x){}sy='';$('sheet').hidden=true}}
+    else if(away&&Date.now()-away>36e5)put();
+  });
 })();
 </script></body></html>
